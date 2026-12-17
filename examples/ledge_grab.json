@@ -1,14 +1,14 @@
 {
- "description": "Ledge grab: R6 running jump (facing forward) into a 10.5-stud ledge. The torso-touch rule lets the body grab while the ledge top is at most the middle of the torso, so it goes Jumping -> Freefall -> LedgeGrab -> Landed on top. Try 10.75 (too high) or shift lock sideways ('d', camera_yaw 0: no grab, side-on only lands on top up to 9.5).",
- "duration": 1.2,
+ "description": "Ledge grab = Climbing a suspended platform instead of a truss. R6 runs forward and jumps into the side of a suspended 1-stud-thick slab (top 11): Jumping -> Freefall -> Climbing (up at 11.2 studs/s, like a truss) -> Landed on top. Only suspended parts under 2.5 studs thick can be climbed: make the slab 2.5 thick, or a solid 11-stud block, and it is not. Shift lock sideways ('d', camera_yaw 0) never climbs.",
+ "duration": 1.5,
  "parts": [
   {"name": "Baseplate", "size": [200, 1, 200], "position": [0, -0.5, 0]},
-  {"name": "Ledge", "size": [20, 10.5, 20], "position": [10, 5.25, 0]}
+  {"name": "Slab", "size": [20, 1, 20], "position": [10, 10.5, 0]}
  ],
  "character": {"rig": "R6", "position": [-10, 3, 0], "yaw": -90},
  "timeline": [
   {"t": 0, "keys": "w", "shift_lock": true, "camera_yaw": -90},
-  {"t": 0.31, "jump": true},
-  {"t": 0.36, "jump": false}
+  {"t": 0.38, "jump": true},
+  {"t": 0.43, "jump": false}
  ]
 }

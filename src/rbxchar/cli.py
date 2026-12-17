@@ -65,15 +65,14 @@ def cmd_run(args):
         maxy = max(r["pos"][1] for r in trace)
         jumps = sum(1 for e in ev if e[2] == "Jumping")
         lands = sum(1 for e in ev if e[2] == "Landed")
-        grabs = sum(1 for e in ev if e[2] == "LedgeGrab")
-        rows.append((fps, jumps, lands, grabs, maxy, trace[-1]["pos"], trace[-1]["state"]))
+        rows.append((fps, jumps, lands, maxy, trace[-1]["pos"], trace[-1]["state"]))
         if len(fpss) == 1:
             print(f"fps {fps}: {len(trace)} frames")
             for t, old, new in ev:
                 print(f"  {t:8.4f}s  {old} -> {new}")
             print(f"max height (root y): {maxy:.3f}")
             print(f"final position: {_fmt(trace[-1]['pos'])}  state {trace[-1]['state']}")
-            print(f"grounded events (Landed): {lands}   jumps: {jumps}   ledge grabs: {grabs}")
+            print(f"grounded events (Landed): {lands}   jumps: {jumps}")
         if args.out:
             out = args.out
             if len(fpss) > 1:
@@ -82,9 +81,9 @@ def cmd_run(args):
             _write_trace(trace[::max(1, args.every)], out)
             print(f"wrote {out}")
     if len(fpss) > 1:
-        print(f"{'fps':>6} {'jumps':>5} {'lands':>5} {'grabs':>5} {'max y':>8}  {'final pos':<30} state")
-        for fps, j, l, g, m, p, s in rows:
-            print(f"{fps:>6} {j:>5} {l:>5} {g:>5} {m:>8.3f}  {_fmt(p):<30} {s}")
+        print(f"{'fps':>6} {'jumps':>5} {'lands':>5} {'max y':>8}  {'final pos':<30} state")
+        for fps, j, l, m, p, s in rows:
+            print(f"{fps:>6} {j:>5} {l:>5} {m:>8.3f}  {_fmt(p):<30} {s}")
 
 
 def cmd_jump(args):

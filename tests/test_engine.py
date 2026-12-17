@@ -321,7 +321,9 @@ def test_cal_coyote():   # coyote_npc_r6. Binary 0.125/0.13 s kept => latest jum
 def test_cal_contact_slack():   # headroom_r6 / squeeze_gap_r6 / edge_stand_r6. exact pass/fail pairs
     def walk_under(gap):
         w = World([Part("Base", (400, 1, 400), (0, -0.5, 0)), Part("Ceil", (10, 1, 10), (0, gap + 0.5, -10))])
-        return r6run([FWD], 2.0, world=w, position=(0, 3, 5))[1][-1]["pos"][2] < -12
+        # ledge_grab off: this is about walking UNDER the part (with it on, a 1-thick suspended part at head height is
+        # climbed: owner thin-part rule)
+        return r6run([FWD], 2.0, world=w, position=(0, 3, 5), ledge_grab=False)[1][-1]["pos"][2] < -12
 
     check(walk_under(4.9) and not walk_under(4.8), "headroom 4.9 passes, 4.8 blocked", (walk_under(4.9), walk_under(4.8)), "T,F")
 
@@ -430,7 +432,7 @@ def test_cal_long_jump():   # running edge jump over a gap between 1-thick ledge
 
 def ledge_reach(h, yaw, keys, thick=None, fps=60):
     """Smallest take-off distance before the wall (0.25 sweep) from which a running jump ends standing on a ledge of
-    top height h (a solid block, or a floating slab of `thick`), and whether LedgeGrab was used. (None, False) if
+    top height h (a solid block, or a suspended slab of `thick`), and whether it was Climbing (ledge grab). (None, False) if
     no take-off works."""
     size_y = h if thick is None else thick
     w = World([Part("Base", (200, 1, 200), (0, -0.5, 0)), Part("L", (20, size_y, 20), (10, h - size_y / 2, 0))])
@@ -444,67 +446,80 @@ def ledge_reach(h, yaw, keys, thick=None, fps=60):
             off = off or (sim.char.state == "Landed" and sim.char.pos[0] > -9)   # not the spawn landing
             sim.frame(Input(keys=keys, jump=-d <= x < -d + 1 and not off, camera_yaw=yaw, shift_lock=True))
             if sim.char.floor_part is not None and sim.char.floor_part.name == "L" and sim.char.pos[0] > 0:
-                return d, "LedgeGrab" in st
+                return d, "Climbing" in st
     return None, False
 
 
 def test_cal_ledge_climb():
-    # Owner rules (they beat the Studio bot numbers, which are 8.5-9.75 by method): facing forward the body climbs a
-    # ledge while the bottom of the torso touches it -> top up to the root (middle of the torso) at the jump apex,
-    # 10.53 -> 10.5 climbs, 10.75 does not. Side-on cannot climb, it lands on top (top <= leg top - 0.2): 9.5 / 9.75.
-    fwd, fwd_grab = ledge_reach(10.5, -90, "w")
-    over, _ = ledge_reach(10.75, -90, "w")
-    side, side_grab = ledge_reach(9.5, 0, "d")
-    side_over, _ = ledge_reach(9.75, 0, "d")
-    REPORT.append(f"CAL ledge_climb (owner rule): forward 10.5 take-off {fwd} (grab {fwd_grab}), 10.75 -> {over}; "
-                  f"sideways 9.5 take-off {side} (grab {side_grab}), 9.75 -> {side_over}. Studio bot: 9.5 fwd / 9.25 side")
-    check(fwd is not None and fwd_grab and over is None, "ledge forward: 10.5 grabbed, 10.75 no", (fwd, fwd_grab, over),
-          "(d, True, None)")
-    check(side is not None and not side_grab and side_over is None, "ledge sideways: 9.5 lands, 9.75 no, never grabs",
-          (side, side_grab, side_over), "(d, False, None)")
+    # Owner rule: a ledge grab is Climbing a suspended part under 2.5 thick; a solid block (10 studs) is never climbed and
+    # is only reached by landing on top (top <= leg top - 0.2). Side-on never grabs. Whole-stud heights.
+    solid9, g9 = ledge_reach(9, -90, "w")
+    solid10, _ = ledge_reach(10, -90, "w")
+    thin12, gt12 = ledge_reach(12, -90, "w", thick=1)
+    thin25, gt25 = ledge_reach(11, -90, "w", thick=2.4)
+    thin26, _ = ledge_reach(11, -90, "w", thick=2.5)
+    side9, gs9 = ledge_reach(9, 0, "d", thick=1)
+    side10, _ = ledge_reach(10, 0, "d", thick=1)
+    REPORT.append(f"CAL ledge (owner rule, thin only): solid fwd 9 take-off {solid9} (grab {g9}), solid 10 -> {solid10}; "
+                  f"1-thick slab top 12 {thin12} (grab {gt12}); 2.4 thick top 11 {thin25} (grab {gt25}), 2.5 thick -> {thin26}; "
+                  f"side-on slab 9 {side9} (grab {gs9}), 10 -> {side10}")
+    check(solid9 is not None and not g9 and solid10 is None, "solid wall: 9 lands on top without a grab, 10 no",
+          (solid9, g9, solid10), "(d, False, None)")
+    check(thin12 is not None and gt12 and thin25 is not None and gt25 and thin26 is None,
+          "suspended slabs climbed (1 thick top 12, 2.4 thick top 11), 2.5 thick not", (thin12, gt12, thin25, gt25, thin26),
+          "(d, True, d, True, None)")
+    check(side9 is not None and not gs9 and side10 is None, "side-on: slab 9 lands, 10 no, never grabs",
+          (side9, gs9, side10), "(d, False, None)")
 
 
 def test_ledge_grab():
-    # mantle sequence: Freefall/Jumping -> LedgeGrab -> Landed on the ledge, carried up at ledge_lift_speed
-    w = World([Part("Base", (200, 1, 200), (0, -0.5, 0)), Part("L", (20, 9, 20), (10, 4.5, 0))])
+    # ledge grab = Climbing a suspended 1-thick slab (top 11): Jumping/Freefall -> Climbing -> Landed on the slab
+    slab = Part("S", (20, 1, 20), (10, 10.5, 0))
+    w = World([Part("Base", (200, 1, 200), (0, -0.5, 0)), slab])
+    tl = [{"t": 0, "keys": "w", "shift_lock": True, "camera_yaw": -90}, {"t": 0.1, "jump": True}, {"t": 0.15, "jump": False}]
     sim = Sim(w, dict(R6, position=(-4.5, 3, 0), yaw=-90), fps=60)
     log = []
-    sim.on_state(lambda t, o, n: log.append(n))
-    sim.run([{"t": 0, "keys": "w", "shift_lock": True, "camera_yaw": -90}, {"t": 0.1, "jump": True},
-             {"t": 0.15, "jump": False}], 1.5)
-    i = log.index("LedgeGrab")
-    check(log[i + 1] == "Landed" and sim.char.floor_part.name == "L", "grab -> Landed on the ledge",
-          (log[i:i + 2], sim.char.floor_part), "LedgeGrab, Landed, L")
+    sim.on_state(lambda t, o, n: log.append((n, sim.char.floor_part.name if sim.char.floor_part else None)))
+    sim.run(tl, 2.0)
+    names = [n for n, _ in log]
+    check("Climbing" in names, "slab climbed", names, "Climbing")
+    i = names.index("Climbing")
+    check(log[i + 1] == ("Landed", "S"), "climb -> Landed on the slab", log[i:i + 2], "Climbing, (Landed, S)")
 
-    # a thick (not thin) ceiling over the lip leaves no room: no grab
-    w2 = World(w.parts + [Part("Ceil", (20, 3, 20), (10, 12.5, 0))])
+    # a thick (not thin) ceiling over the slab leaves no room: no grab
+    w2 = World(w.parts + [Part("Ceil", (20, 3, 20), (10, 14.5, 0))])
     sim = Sim(w2, dict(R6, position=(-4.5, 3, 0), yaw=-90), fps=60)
-    sim.run([{"t": 0, "keys": "w", "shift_lock": True, "camera_yaw": -90}, {"t": 0.1, "jump": True},
-             {"t": 0.15, "jump": False}], 1.5)
-    check(all(e[2] != "LedgeGrab" for e in sim.char.events), "no grab under a low ceiling",
-          [e[2] for e in sim.char.events], "no LedgeGrab")
+    sim.run(tl, 2.0)
+    check(all(e[2] != "Climbing" for e in sim.char.events), "no grab under a low ceiling",
+          [e[2] for e in sim.char.events], "no Climbing")
+
+    # a slab resting on a wall is part of that wall (not thin): no grab
+    w3 = World([Part("Base", (200, 1, 200), (0, -0.5, 0)), Part("Wall", (20, 10, 20), (10, 5, 0)), slab])
+    sim = Sim(w3, dict(R6, position=(-4.5, 3, 0), yaw=-90), fps=60)
+    sim.run(tl, 2.0)
+    check(all(e[2] != "Climbing" for e in sim.char.events), "slab on a wall is not thin: no grab",
+          [e[2] for e in sim.char.events], "no Climbing")
 
     # pulling back lets go
     sim = Sim(w, dict(R6, position=(-4.5, 3, 0), yaw=-90), fps=60)
-    tl = [{"t": 0, "keys": "w", "shift_lock": True, "camera_yaw": -90}, {"t": 0.1, "jump": True}, {"t": 0.15, "jump": False}]
     for k in range(120):
         sim.frame(Timeline(tl).sample(k / 60))
-        if sim.char.state == "LedgeGrab":
+        if sim.char.state == "Climbing":
             sim.frame(Input(keys="s", shift_lock=True, camera_yaw=-90))
             break
     check(sim.char.state == "Freefall", "pulling back releases the ledge", sim.char.state, "Freefall")
 
 
 def test_thin_parts():
-    # owner rule: facing forward, any floating part thinner than 2.5 that the body runs into is climbed; side-on not
+    # owner rule: facing forward, any suspended part under 2.5 thick that the body runs into is climbed; side-on not
     def run_in(bottom, th, yaw, keys):
         w = World([Part("Base", (200, 1, 200), (0, -0.5, 0)), Part("T", (40, th, 20), (20, bottom + th / 2, 0))])
         sim = Sim(w, dict(R6, position=(-5, 3, 0), yaw=yaw), fps=60)
         sim.run([{"t": 0, "keys": keys, "shift_lock": True, "camera_yaw": yaw}], 1.5)
         return sim.char.floor_part is not None and sim.char.floor_part.name == "T"
-    got = [run_in(3.5, 1, -90, "w"), run_in(4.5, 2.4, -90, "w"), run_in(4.5, 2.6, -90, "w"), run_in(3.5, 1, 0, "d")]
-    REPORT.append(f"thin parts (run into, no jump): fwd 1 thick {got[0]}, fwd 2.4 {got[1]}, fwd 2.6 {got[2]}, side {got[3]}")
-    check(got == [True, True, False, False], "thin floating parts: fwd <2.5 climbed, 2.6 not, side-on not", got,
+    got = [run_in(3.5, 1, -90, "w"), run_in(4.5, 2.4, -90, "w"), run_in(4.5, 2.5, -90, "w"), run_in(3.5, 1, 0, "d")]
+    REPORT.append(f"thin parts (run into, no jump): fwd 1 thick {got[0]}, fwd 2.4 {got[1]}, fwd 2.5 {got[2]}, side {got[3]}")
+    check(got == [True, True, False, False], "suspended parts: fwd under 2.5 climbed, 2.5 not, side-on not", got,
           [True, True, False, False])
 
 

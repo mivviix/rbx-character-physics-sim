@@ -230,7 +230,6 @@ def run_scene(body):
         runs.append({"fps": f, "frames": frames, "events": ev,
                      "summary": {"jumps": sum(1 for e in ev if e[2] == "Jumping"),
                                  "lands": sum(1 for e in ev if e[2] == "Landed"),
-                                 "grabs": sum(1 for e in ev if e[2] == "LedgeGrab"),
                                  "max_y": max(p[1] for p in pos), "final_pos": list(pos[-1]),
                                  "final_state": frames[-1]["state"] if frames else sim.char.state}})
     return {"runs": runs, "duration": dur}

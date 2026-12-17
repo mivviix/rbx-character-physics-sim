@@ -213,7 +213,7 @@ function poseRig(r, dt) {
     rig.phase += dt * 2 * Math.PI * Math.min(Math.abs(r.vel[1]) * 0.15, 3) * Math.sign(r.vel[1]);
     const s = Math.sin(rig.phase);
     aL = 2.9 + 0.5 * s; aR = 2.9 - 0.5 * s; lL = -0.5 * s; lR = 0.5 * s;
-  } else if (r.state === 'Climbing' || r.state === 'LedgeGrab') { aL = aR = 2.9; }
+  } else if (r.state === 'Climbing') { aL = aR = 2.9; }
   if (r.state !== 'Jumping' && r.state !== 'Freefall') { L.legL.rotation.z = 0; L.legR.rotation.z = 0; }
   L.armL.rotation.x = aL; L.armR.rotation.x = aR; L.legL.rotation.x = lL; L.legR.rotation.x = lR;
 }
@@ -463,10 +463,10 @@ function buildCmpTable() {
   el.hidden = runs.length < 2;
   if (runs.length < 2) return;
   const fmt = p => '(' + p.map(v => v.toFixed(2)).join(', ') + ')';
-  let h = 'fps    jumps lands grabs  max y   final pos                 state\n';
+  let h = 'fps    jumps lands  max y   final pos                 state\n';
   runs.forEach((r, i) => {
     const s = r.summary;
-    h += `<span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>${String(r.fps).padEnd(5)} ${String(s.jumps).padStart(5)} ${String(s.lands).padStart(5)} ${String(s.grabs || 0).padStart(5)} ${s.max_y.toFixed(2).padStart(7)}  ${fmt(s.final_pos).padEnd(25)} ${s.final_state}\n`;
+    h += `<span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>${String(r.fps).padEnd(5)} ${String(s.jumps).padStart(5)} ${String(s.lands).padStart(5)} ${s.max_y.toFixed(2).padStart(7)}  ${fmt(s.final_pos).padEnd(25)} ${s.final_state}\n`;
   });
   el.innerHTML = h;
 }
