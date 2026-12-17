@@ -1,0 +1,14 @@
+{
+ "description": "Ledge grab: R6 running jump (facing forward) into a 10.5-stud ledge. The torso-touch rule lets the body grab while the ledge top is at most the middle of the torso, so it goes Jumping -> Freefall -> LedgeGrab -> Landed on top. Try 10.75 (too high) or shift lock sideways ('d', camera_yaw 0: no grab, side-on only lands on top up to 9.5).",
+ "duration": 1.2,
+ "parts": [
+  {"name": "Baseplate", "size": [200, 1, 200], "position": [0, -0.5, 0]},
+  {"name": "Ledge", "size": [20, 10.5, 20], "position": [10, 5.25, 0]}
+ ],
+ "character": {"rig": "R6", "position": [-10, 3, 0], "yaw": -90},
+ "timeline": [
+  {"t": 0, "keys": "w", "shift_lock": true, "camera_yaw": -90},
+  {"t": 0.31, "jump": true},
+  {"t": 0.36, "jump": false}
+ ]
+}

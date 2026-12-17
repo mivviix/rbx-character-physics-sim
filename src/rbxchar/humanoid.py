@@ -13,6 +13,9 @@ from .geometry import OBB, aabb_overlap, point_in, sat
 
 RUNNING, JUMPING, FREEFALL, LANDED, CLIMBING, DEAD = \
     "Running", "Jumping", "Freefall", "Landed", "Climbing", "Dead"
+# Not a Roblox HumanoidStateType: the sim's own name for the ledge mantle (Roblox carries the body up the edge while
+# it reports Freefall/Running). Kept separate so traces and listeners can see every grab.
+LEDGE_GRAB = "LedgeGrab"
 
 # Collision boxes relative to the root centre: (name, size, offset). Edit here.
 # Legs/arms do not collide in Roblox. Root centre sits at floor + hip_height + 1.
@@ -101,6 +104,21 @@ class CharacterConfig:
     climb_bounce_up: float = 27.4       # measured: truss_r6 jump_off_velocity up
     climb_bounce_lock: float = 0.2      # s with no horizontal air control after a bounce
     climb_reenter_delay: float = 0.35   # s before re-grabbing after a bounce
+    # landing (owner rule): an airborne body lands on a part only if its top is at least 0.2 below the top of the
+    # legs, i.e. at most this far above the feet (R6/R15: leg top = feet + 2, so 1.8). Grounded step-up is separate.
+    air_land_height: float = 1.8
+    # ledge grab / mantle (owner rules, see README "Ledge grabbing")
+    ledge_grab: bool = True
+    ledge_grab_above: float = 0.0       # ledge top may be this far above the root (0 = middle of the torso: torso-touch rule)
+    ledge_reach: float = 0.35           # studs past the torso front the wall probe reaches
+    ledge_face_dot: float = 0.7         # facing: look . wall normal < -this (side-on / shift-lock sideways never grabs)
+    ledge_push_min: float = 0.3         # move . look must exceed this (pushing into the wall)
+    ledge_thin_max: float = 2.5         # forward facing: a floating part thinner than this is climbed at any height it touches
+    ledge_lift_speed: float = 16.0      # studs/s the body is carried up the edge (floor spring lifts at up to 16)
+    ledge_clear: float = 1.25           # root ends this far above the ledge top before going over (>= 3 - air_land_height)
+    ledge_over_speed: float = 16.0      # studs/s over the lip (Studio: the body keeps ~15.4 forward speed at the max height)
+    ledge_max_time: float = 0.75        # s safety timeout: a mantle that has not landed by then lets go (Freefall)
+    ledge_regrab_delay: float = 0.2     # s after letting go before another grab
 
     @classmethod
     def from_dict(cls, d=None, base=None):
@@ -151,6 +169,10 @@ class Character:
         self._climb_block_until = -1.0
         self._wall_n = None   # horizontal contact normal from last step's push-out
         self._bounce_lock_until = -1.0
+        self._ledge = None      # active mantle: dict(part, top, n, t0, phase)
+        self._ledge_block_until = -1.0
+        self._supported_by = None   # part that pushed the body UP in the last depenetration (torso resting on it)
+        self.debug_ledge = None     # last ledge probe result (read-only)
         self._pull_dps = 0.0   # deg/s of the last autorotate step (while pressed on a wall it also loads the contact)
         # debug capture of the last sensor results (read-only; never feeds back into physics)
         self.debug_floor = []   # [(origin, end, hit_point|None, part_name|None, walkable)]
@@ -332,6 +354,16 @@ class Character:
         others = [q for q in self.world.parts if q is not part and q.can_collide]
 
         def ok(n, depth):
+            if n[1] > 0.7 and self.state in (FREEFALL, JUMPING):
+                # owner rule (no corner climbing in the air; the grounded 2.1 step-up still uses this push): the contact solver only pushes the body UP onto a part when the
+                # root is over that part's top face; a torso clipping a top corner is pushed out sideways instead
+                # (ledges are climbed by the ledge grab, landings need air_land_height)
+                b = part.obb
+                rel = [self.pos[i] - b.c[i] for i in range(3)]
+                for j in range(3):
+                    if abs(sum(b.ax[j][i] * n[i] for i in range(3))) < 0.9 and \
+                            abs(sum(rel[i] * b.ax[j][i] for i in range(3))) > b.h[j]:
+                        return False
             lo = [max(box.lo[i], part.obb.lo[i]) for i in range(3)]
             hi = [min(box.hi[i], part.obb.hi[i]) for i in range(3)]
             m = [(lo[i] + hi[i]) / 2 for i in range(3)]   # middle of the overlap region
@@ -365,6 +397,8 @@ class Character:
                     self.vel[1] = -c.head_bonk_v
                 if abs(n[1]) < 0.3:
                     self._wall_n = n
+                elif n[1] > 0.7:
+                    self._supported_by = part
                 k = depth * f * c.contact_resolution
                 if k <= 0:
                     continue
@@ -418,6 +452,11 @@ class Character:
             self._turn_toward(vec.wrap180(vec.heading_yaw(mx, mz) - self.yaw), dt)
         fwd = vec.yaw_forward(self.yaw)
 
+        # (1a') ledge mantle in progress: it owns the whole step
+        if self.state == LEDGE_GRAB:
+            self._ledge_step(dt, t, move)
+            return
+
         # (1b) climbing
         if self.state != DEAD and t >= self._climb_block_until:
             climbable = self._climbable(fwd)
@@ -434,11 +473,28 @@ class Character:
             self._climb_step(dt, t, move, jump, fwd)
             return
 
+        # (1b') ledge grab: torso touching a ledge whose top is at most the middle of the torso (or any thin floating
+        # part), facing it and pushing into it
+        if c.ledge_grab and t >= self._ledge_block_until and t >= self._climb_block_until:
+            g = self._ledge_probe(fwd, move)
+            if g is not None:
+                g["t0"], g["phase"] = t, "lift"
+                self._ledge = g
+                self._set_state(LEDGE_GRAB, t)
+                self._ledge_step(dt, t, move)
+                return
+
         # (1c) floor sensor + state machine (FUN_145d13f00: one transition per step)
         part, pt, nrm = self._floor_sensor()
         # GUESS: the binary must gate "floor present" further (literal rays land ~2 studs early and make held-jump
         # bunny-hops climb, which Roblox doesn't do); the real condition was not found. Count it only near rest height.
         if part is not None and self.pos[1] - (pt[1] + self._rest_offset()) > c.floor_count_tol:
+            part = None
+        # owner rule (land 0.2 under the top of the leg): airborne, a part whose top is higher than air_land_height above
+        # the feet is not landed on, unless the body already rests on it (pushed up onto it by the contact solver)
+        if (part is not None and self.state in (FREEFALL, JUMPING)
+                and pt[1] > self.pos[1] - self._rest_offset() + c.air_land_height + 1e-6
+                and self._supported_by is not part):
             part = None
         floor = part is not None
         if floor:
@@ -496,6 +552,7 @@ class Character:
         ns = max(1, math.ceil(dt * ACCEL_HZ - 1e-9))
         h = dt / ns
         wall_prev, self._wall_n = self._wall_n, None
+        self._supported_by = None
         assist = None
         if wall_prev is not None and c.wall_pull_slide and self._pull_dps > 0.0:
             # reaction of autorotate's pull on the wall contact: an extra push along the wall, in the drive direction
@@ -556,6 +613,158 @@ class Character:
             # 0.05: UNKNOWN in binary, guess: hold band when standing
             self.pos[1] = rest
             self.vel[1] = 0.0
+
+    # -- ledge grab (owner rules: torso-touch climb, no sideways climbing, thin parts)
+    def _body_span(self):
+        """(lowest, highest) y of the colliding boxes relative to the root (R6: -1 torso bottom, +2 head top)."""
+        bx = RIG_BOXES[self.cfg.rig]
+        return min(o[1] - s[1] / 2 for _, s, o in bx), max(o[1] + s[1] / 2 for _, s, o in bx)
+
+    def _blocked_at(self, pos):
+        """True if the body at `pos` would overlap any collidable part deeper than the contact slack."""
+        old = self.pos
+        self.pos = list(pos)
+        try:
+            for box in self._boxes():
+                for part in self.world.parts:
+                    if part.can_collide and aabb_overlap(box, part.obb):
+                        r = sat(box, part.obb)
+                        if r is not None and r[0] > self.cfg.contact_slack:
+                            return True
+            return False
+        finally:
+            self.pos = old
+
+    def _ledge_probe(self, fwd, move):
+        """Look for a grabbable ledge in front of the body. Returns dict(part, top, n, thin) or None.
+
+        1. Forward rays from the root's vertical line at 0.25 steps over the colliding body (torso bottom to head
+           top), length = torso half depth + ledge_reach. Every hit on a wall face (|n.y| < 0.3) that the body
+           FACES (look . n < -ledge_face_dot) is a candidate, one per part, nearest then lowest first.
+        2. A down ray just behind that face, starting above anything reachable, finds the ledge top. A ray that
+           starts inside a part ignores it, so a wall taller than the probe start gives no top (not a ledge).
+        3. Allowed when airborne and top <= root + ledge_grab_above (torso-touch rule: the middle of the torso), or,
+           in any state, when the topped part is a floating part thinner than ledge_thin_max (thin-part rule).
+           The top must be above the torso bottom (lower tops are a normal landing / walk-on).
+        4. The body must fit at the lift end pose and over the lip (no ceiling in the way)."""
+        c = self.cfg
+        push = move[0] * fwd[0] + move[1] * fwd[2]
+        dbg = self.debug_climb
+        if push < c.ledge_push_min or self.state not in (FREEFALL, JUMPING, RUNNING, LANDED):
+            return None
+        airborne = self.state in (FREEFALL, JUMPING)
+        x, y, z = self.pos
+        lo, hi = self._body_span()
+        half_d = max(s[2] / 2 for _, s, _o in RIG_BOXES[c.rig])
+        reach = half_d + c.ledge_reach
+        walls = []
+        k = 0
+        while True:
+            h = y + lo + 0.05 + 0.25 * k
+            if h > y + hi - 0.05 + 1e-9:
+                break
+            k += 1
+            o = (x, h, z)
+            r = self.world.raycast(o, fwd, reach)
+            dbg.append((o, (x + fwd[0] * reach, h, z + fwd[2] * reach), r.point if r else None, r.part.name if r else None))
+            if r and abs(r.normal[1]) < 0.3 and r.normal[0] * fwd[0] + r.normal[2] * fwd[2] < -c.ledge_face_dot:
+                walls.append(r)
+        seen = set()
+        for wall in sorted(walls, key=lambda r: (round(r.t, 3), r.point[1])):   # nearest face first, lowest first
+            if id(wall.part) in seen:
+                continue
+            seen.add(id(wall.part))
+            g = self._ledge_candidate(wall, fwd, airborne, half_d)
+            if g is not None:
+                return g
+        return None
+
+    def _ledge_candidate(self, wall, fwd, airborne, half_d):
+        c = self.cfg
+        x, y, z = self.pos
+        lo, hi = self._body_span()
+        dbg = self.debug_climb
+        n = wall.normal
+        nl = math.hypot(n[0], n[2])
+        n = (n[0] / nl, 0.0, n[2] / nl)
+        px, pz = wall.point[0] - n[0] * 0.25, wall.point[2] - n[2] * 0.25
+        start = y + hi + c.ledge_thin_max + 0.1
+        o = (px, start, pz)
+        top_hit = self.world.raycast(o, (0.0, -1.0, 0.0), start - (y + lo))
+        dbg.append((o, (px, y + lo, pz), top_hit.point if top_hit else None, top_hit.part.name if top_hit else None))
+        if top_hit is None or top_hit.normal[1] < 0.7:
+            return None
+        top, q = top_hit.point[1], top_hit.part
+        if top < wall.point[1] - 1e-6 or top <= y + lo:
+            return None
+        below = (px, q.obb.lo[1] - 0.05, pz)
+        thin = (q.obb.hi[1] - q.obb.lo[1] < c.ledge_thin_max
+                and not any(p is not q and p.can_collide and point_in(below, p.obb) for p in self.world.parts))
+        if thin:
+            ok = top <= y + hi + c.ledge_thin_max
+        else:
+            ok = airborne and top <= y + c.ledge_grab_above + 1e-9
+        if not ok:
+            return None
+        end_y = top + c.ledge_clear
+        over = wall.t + half_d + 0.6   # torso fully past the face
+        if self._blocked_at((x, max(y, end_y), z)) or \
+                self._blocked_at((x - n[0] * over, end_y, z - n[2] * over)):
+            return None
+        self.debug_ledge = {"part": q.name, "top": top, "normal": n, "thin": thin, "edge": wall.point}
+        return {"part": q, "top": top, "n": n, "thin": thin}
+
+    def _ledge_release(self, t):
+        self._ledge = None
+        self._ledge_block_until = t + self.cfg.ledge_regrab_delay
+        self._set_state(FREEFALL, t)
+
+    def _ledge_step(self, dt, t, move):
+        """Mantle: (lift) carried up the edge at ledge_lift_speed (faster if still rising faster), held against the
+        wall, until the root is ledge_clear above the top; (over) gravity held, moved over the lip at
+        ledge_over_speed until the floor sensor sees the ledge top, then Landed on it with that forward speed.
+        Pulling back (move . into-wall < -0.3) or ledge_max_time lets go (Freefall)."""
+        c, L = self.cfg, self._ledge
+        self.grounded, self.floor_part, self.floor_y = False, None, None
+        n = L["n"]
+        into = (-n[0], -n[2])
+        if t - L["t0"] > c.ledge_max_time or move[0] * into[0] + move[1] * into[1] < -0.3:
+            self._ledge_release(t)
+            return
+        target = L["top"] + c.ledge_clear
+        left = dt
+        if L["phase"] == "lift":
+            vy = max(self.vel[1] - c.gravity * dt, c.ledge_lift_speed)
+            need = target - self.pos[1]
+            if need <= vy * dt:
+                used = max(0.0, need) / vy
+                self.pos[1] = max(self.pos[1], target)
+                L["phase"] = "over"
+                left = dt - used
+            else:
+                self.pos[1] += vy * dt
+                left = 0.0
+            self.vel = [0.0, vy, 0.0]
+            self._depenetrate()
+        if L["phase"] == "over":
+            sp = c.ledge_over_speed
+            self.vel = [into[0] * sp, 0.0, into[1] * sp]
+            dist = sp * left
+            m = max(1, math.ceil(dist / MAX_SUBMOVE - 1e-9))
+            for _ in range(m):
+                self.pos[0] += into[0] * dist / m
+                self.pos[2] += into[1] * dist / m
+                self._depenetrate()
+            self.vel[1] = 0.0
+            part, pt, _ = self._floor_sensor()
+            if part is not None and abs(pt[1] - L["top"]) <= 0.3:
+                self.pos[1] = pt[1] + self._rest_offset()
+                self.no_floor_timer = 0.0
+                self.grounded, self.floor_part, self.floor_y = True, part, pt[1]
+                self._ledge = None
+                self._ledge_block_until = t + c.ledge_regrab_delay
+                self._set_state(LANDED, t)
+                self.landed_countdown = c.landed_time
 
     def _climb_step(self, dt, t, move, jump, fwd):
         # ESTIMATES throughout: climb speed/stick/bounce numbers are not measured.
