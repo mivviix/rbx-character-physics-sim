@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rbxchar</title>
+<link rel="stylesheet" href="/ui.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="topbar">
+  <b>rbxchar</b>
+  <select id="scenePick" title="scene"></select>
+  <select id="bodyPick" title="body"><option value="boxes">Collision boxes</option><option value="R6">R6 rig</option><option value="R15">R15 rig</option></select>
+  <label title="keep collision boxes visible over the rig"><input type="checkbox" id="showCol"> Show colliders</label>
+  <label>FPS <input id="fps" type="number" min="1" max="1000" value="60" style="width:60px"></label>
+  <span class="seg"><button id="modePlay" class="on">Play</button><button id="modeReplay">Replay</button></span>
+  <button id="resetBtn" title="R">Reset</button>
+  <button id="pauseBtn" title="P">Pause</button>
+  <button id="stepBtn" title="period (while paused)">Step</button>
+  <button id="saveTl">Save timeline</button>
+  <button id="useRec" title="replay what you just played">Replay recording</button>
+  <span id="recInfo" class="dim"></span>
+  <span id="err"></span>
+  <button id="settingsBtn" style="margin-left:auto">Settings</button>
+</div>
+<div id="replaybar" hidden>
+  <button id="rpPlay">Play</button>
+  <button id="rpBack">&lt;|</button><button id="rpFwd">|&gt;</button>
+  <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" style="flex:1">
+  <span id="rpTime" class="mono"></span>
+  <label>Speed <input id="speed" type="range" min="0.1" max="2" step="0.1" value="1" style="width:90px"> <span id="speedV" class="mono">1.0x</span></label>
+  <label>Duration <input id="dur" type="number" step="0.1" min="0.1" style="width:60px"></label>
+  <label>Compare FPS <input id="cmp" type="text" value="" placeholder="30,60,144,240" style="width:130px"></label>
+  <button id="rpRun">Run</button>
+  <button id="rpClear" title="use the scene's own timeline">Scene timeline</button>
+  <span id="tlSrc" class="dim"></span>
+</div>
+<canvas id="view"></canvas>
+<div id="hud" class="panel mono"></div>
+<div id="log" class="panel mono"></div>
+<div id="cmpTable" class="panel mono" hidden></div>
+<div id="help" class="panel dim">WASD move · Space jump · right-drag / Shift (shift lock) turn · wheel zoom · R reset · P pause · . step · drop a scene or timeline .json</div>
+<div id="settings" class="panel" hidden>
+  <div id="settingsFields"></div>
+  <button id="applyBtn">Apply</button>
+</div>
+<script type="module" src="/ui.js"></script>
+</body>
+</html>

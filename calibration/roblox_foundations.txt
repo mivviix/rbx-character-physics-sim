@@ -1,0 +1,623 @@
+ROBLOX FOUNDATIONS FOR OBBY AI TRAINING
+=======================================
+
+Purpose
+-------
+This file explains the basic building blocks of Roblox that an AI needs before it
+can understand or beat an obby (obstacle course): units, movement speed, gravity,
+jumping, the character body, collisions, hazards, checkpoints, controls and the
+camera. Every number is the Roblox default unless stated otherwise. Games can and
+often do change these values, so an AI should always treat the defaults as a
+starting assumption and measure the real values in the game it is playing.
+
+Where a value is uncertain or Roblox does not document it, this file says so.
+
+
+------------------------------------------------------------------------------
+1. THE STUD: ROBLOX'S UNIT OF LENGTH
+------------------------------------------------------------------------------
+
+What a stud is
+  A stud is the unit of distance in Roblox. Every size, position, speed and
+  height in the engine is measured in studs. The name comes from the bumps
+  (studs) on the top of old Roblox bricks, which were spaced 1 stud apart.
+
+Converting studs to real life
+  Official (current Roblox Creator docs, "Roblox units" page):
+      1 stud = 28 cm = 0.28 m
+      1 metre ≈ 3.57 studs
+      1 foot ≈ 1.09 studs
+  This is the scale used for avatars and the Studio World settings. It makes a
+  default character (about 5 studs tall) roughly 1.4 m tall, which is a
+  short-but-human size.
+
+  Old convention (outdated, still seen in forums and wikis):
+      1 stud = 5 cm = 0.05 m  (20 studs = 1 m)
+  This older scale is where the default gravity number comes from (see section
+  3): 196.2 studs/s² × 0.05 m = 9.81 m/s², which is Earth gravity. Under the
+  modern 28 cm scale, the same gravity is much stronger than Earth's.
+
+  Roblox's own docs say creators may choose their own interpretation of studs as
+  long as they use it consistently. For training, use 1 stud = 0.28 m when
+  converting to real life, and mention the 5 cm convention only when explaining
+  where 196.2 comes from.
+
+Useful sizes in studs
+  Default character height (R6)          5 studs (head 1, torso 2, legs 2)
+  Default character height (R15)         about 5 studs, varies with body scale
+  Default character width (R6)           2 studs torso, about 4 studs with arms;
+                                         1 stud deep (front to back)
+  Default new Part                       4 × 1 × 2 studs
+  Default "SpawnLocation"                12 × 1 × 12 studs
+  Studio grid step (default)             1 stud (move), often set to 0.5 or 0.25
+  A typical easy obby gap                3 to 6 studs
+  A hard flat gap with default stats     10 to 13 studs in tower obbies (see
+                                         section 4: the root travels about 8.7)
+
+
+------------------------------------------------------------------------------
+2. WALKSPEED: HOW FAST THE CHARACTER MOVES
+------------------------------------------------------------------------------
+
+Default
+  Humanoid.WalkSpeed = 16 studs per second
+
+What it means
+  When the player holds a movement input, the character moves horizontally at
+  16 studs every second. Roblox humanoids reach full speed almost instantly and
+  stop almost instantly when input is released (very little acceleration or
+  slide on normal materials). There is no separate default "run" or "sprint":
+  sprinting only exists if the game scripts it (commonly by raising WalkSpeed
+  to 20 to 32 while Shift is held).
+
+Real-life conversion (1 stud = 0.28 m)
+  16 studs/s = 4.48 m/s ≈ 16.1 km/h ≈ 10 mph
+  That is a steady jog, not a walk.
+
+Per-frame movement
+  At 60 frames per second: 16 / 60 ≈ 0.27 studs per frame
+  At 240 frames per second: 16 / 240 ≈ 0.067 studs per frame
+  Roblox's physics simulation itself runs at 240 Hz regardless of frame rate.
+
+Speed in the air
+  By default the character has full air control: holding a direction in mid-air
+  moves at full WalkSpeed in that direction and can change direction instantly.
+  There is no real momentum to preserve on normal ground; the horizontal speed
+  in the air is simply WalkSpeed in the direction held. Releasing forward in the
+  air stops horizontal movement almost immediately, which is why "keep holding
+  forward" is the first rule of jumping.
+
+Common game changes
+  Many obbies raise WalkSpeed (20 to 30 is common in speed or casual obbies).
+  Speed coils and gamepasses raise it further. Some "hard mode" or tower games
+  keep it at exactly 16 to stay fair. Higher WalkSpeed means longer jumps
+  (distance = speed × air time) but less precise landings.
+
+Other movement notes
+  Walking backwards and sideways uses the same WalkSpeed.
+  Diagonal input is normalized: holding W + D is still 16 studs/s, not faster.
+  Humanoid.MaxSlopeAngle (default 89°) is the steepest slope that can be walked
+  up. Wedges steeper than that cannot be walked up normally.
+  Steps up to roughly the character's hip area are climbed automatically.
+
+Ledge climb (jumping into a ledge)
+  Jumping into a ledge that is taller than the jump, the character is still
+  carried up onto it as long as the bottom of its torso touches the ledge:
+  the bottom half of the torso (the torso starts 2 studs above the feet,
+  where the legs end, and is 2 studs tall) is against the ledge, so the
+  ledge's top is no higher than the middle of the torso. The feet may be up
+  to 3 studs below the top. With the default jump (the root rises 7.3 studs)
+  ledges up to about 10.4 studs above the floor you jump from can be
+  climbed: 10 studs can, 11 cannot. Touching the
+  ledge's face early does not end the jump: the body is stopped at the face
+  but keeps rising along it while forward is held, so it is carried up near
+  the top of the jump. This climb only works facing forward (W held, no
+  shift lock). Sideways in shift lock (D or A held) the character cannot
+  climb a ledge; it has to land on top.
+
+Landing with the feet below the top (legs do not collide)
+  Only the root part and torso collide; the legs do not. The body's hitbox
+  starts 0.2 studs under the top of the legs (1.8 studs above the feet), so a
+  ledge whose top is lower than that passes under the hitbox, and when the
+  root comes over the ledge the character lands on it and is stepped up onto
+  it. Landing therefore works with the feet up to 1.8 studs below the top.
+  With the default jump (feet peak about 7.4 studs above the take-off floor)
+  sideways lands on ledges up to about 9.2 studs: 9 studs is made, 10 is
+  not. Facing forward the climb (above) reaches further, about 10.4 studs.
+  Sideways the side-on body is 2 studs long along the movement, so it is
+  already over a ledge's top when the root is still 1 stud short of the
+  edge: in shift lock it lands with the root up to about 1 stud outside the
+  top, which is how a sideways long jump clears 12 studs. The practice simulator (practice/sim.py, CLIMB) and
+  the reference videos (practice/references) use this rule.
+
+
+------------------------------------------------------------------------------
+3. GRAVITY
+------------------------------------------------------------------------------
+
+Default
+  Workspace.Gravity = 196.2 studs per second squared (studs/s²)
+
+What it means
+  Every falling object, including the character, gains 196.2 studs/s of
+  downward speed every second it is in the air.
+
+Where the number comes from
+  196.2 = 9.81 × 20. With the old 1 stud = 5 cm scale, this equals Earth's
+  9.81 m/s². Under the modern 1 stud = 28 cm scale it equals about 54.9 m/s²,
+  about 5.6 times Earth gravity. That is why Roblox characters jump so high
+  (relative to their size) but also come down very fast: jumps feel snappy and
+  short in time.
+
+Falling numbers (default gravity, no air resistance)
+  Distance fallen after t seconds:  d = 0.5 × 196.2 × t² = 98.1 × t²
+  Speed after t seconds:            v = 196.2 × t
+    after 0.25 s:  fell 6.1 studs,   moving 49 studs/s
+    after 0.5 s:   fell 24.5 studs,  moving 98 studs/s
+    after 1 s:     fell 98.1 studs,  moving 196 studs/s
+    after 2 s:     fell 392 studs,   moving 392 studs/s
+  By default Roblox characters do not take fall damage. Falling is only deadly
+  if the game adds fall damage, kill bricks, a void, or if the character drops
+  below Workspace.FallenPartsDestroyHeight (default -500), which destroys the
+  character and forces a respawn.
+  Roblox has no default air drag on characters, so there is no realistic
+  terminal velocity; speed keeps rising until you land or are destroyed.
+
+Common game changes
+  Low-gravity obbies or zones (for example Gravity 50 to 100) make jumps much
+  higher and longer in time. Gravity coils lower gravity for one player.
+  Raising gravity makes jumps lower and shorter. Because gravity is in the
+  jump formula, every jump distance in section 4 changes with it.
+
+
+------------------------------------------------------------------------------
+4. JUMPING: JUMPHEIGHT AND JUMPPOWER
+------------------------------------------------------------------------------
+
+Two ways to set jump strength
+  Roblox has two properties on the Humanoid, and the game chooses which one is
+  used with Humanoid.UseJumpPower (set from StarterPlayer.CharacterUseJumpPower):
+    JumpHeight = 7.2 studs   (used when UseJumpPower is false; the default in
+                              new places)
+    JumpPower  = 50          (used when UseJumpPower is true; the default in
+                              older places and many existing games)
+
+  JumpHeight is how high the character rises, in studs.
+  JumpPower is the upward launch speed, in studs per second.
+
+Are the two defaults the same jump?
+  Close, but the simple physics formula disagrees with the engine:
+    Simple formula: height = JumpPower² / (2 × Gravity)
+                    50² / (2 × 196.2) = 6.37 studs
+    Engine: Roblox's own workspace:CalculateJumpHeight(196.2, 50) is reported
+    by developers to return about 7.16 studs, so the engine applies an extra
+    factor that is not documented.
+  In practice both defaults give a jump of roughly 7 studs. Treat the default
+  jump as about 7.2 studs of rise and a launch speed of about 53 studs/s
+  (sqrt(2 × 196.2 × 7.2) ≈ 53.2). This is an approximation; exact values should
+  be measured in-game when precision matters.
+
+Real-life conversion (1 stud = 0.28 m)
+  7.2 studs ≈ 2.0 m of rise. A 1.4 m character jumping 2 m is superhuman, which
+  matches the strong gravity and fast launch.
+
+Air time (flat ground, default values)
+  Time to reach the top:  t_up = launch speed / gravity ≈ 53.2 / 196.2 ≈ 0.27 s
+  Total time in the air:  about 0.54 s (up and back down to the same height)
+
+Horizontal jump distance (flat ground)
+  distance = WalkSpeed × air time
+  16 × 0.54 ≈ 8.7 studs of travel while airborne.
+  Measured in Studio (data/measured.json, both rigs): the character is off the
+  ground for about 0.53 s and travels about 8.5 studs, a little less than the
+  formula because the jump state starts slightly after takeoff.
+  This is how far the character's root travels, not the longest gap players
+  clear. Tower obby players with default stats clear gaps of about 10 to 13
+  studs edge to edge (community difficulty lists rate a 10 stud long jump
+  around Hard to Intense and 12.5 to 13 studs around Terrifying and above).
+  The extra distance comes from the body overhanging the takeoff edge and the
+  landing edge, and on "climbable" jumps from landing below the target's top
+  and being carried up onto it, which adds air time. The exact contribution of
+  each is not documented; treat it as an estimate. Players call gaps the
+  target cannot be climbed onto "unclimbable"; they are rated harder.
+  Casual obbies with default stats keep normal gaps below about 8 studs so
+  that an ordinary running jump clears them.
+
+Jumping up to a higher platform
+  A default character can land on platforms up to about 7 studs higher than
+  the one it jumps from, but it then has less air time to travel forward,
+  so a higher target must also be closer. A platform the same height as the
+  peak (about 7 studs) can only be reached almost straight up.
+
+Jumping down to a lower platform
+  Landing lower gives extra air time, so longer gaps are possible. Example: a
+  platform 10 studs lower gives about 0.27 s up + about 0.4 s down ≈ 0.67 s
+  of air time, about 10.7 studs of horizontal travel at 16 studs/s.
+
+How a jump is triggered
+  The character can only jump while standing on something (the Humanoid's floor
+  check). There is no built-in double jump; games add one with scripts.
+
+Coyote window (jumping just after walking off an edge)
+  Roblox has no scripted coyote time, but the Humanoid's floor check gives
+  one anyway. Walking off an edge, the body starts to drop (facing forward
+  when the root is about 0.8 studs past the edge, sideways in shift lock
+  about 1.2, because the side-on body is wider), yet the Humanoid stays in
+  the Running state, and can still jump, until the root is about 1 stud
+  lower: about 4 frames at 60 fps (0.07 s). Measured in an empty baseplate
+  (studio/coyote_test.lua, R15, default settings):
+                                R6                  R15
+    body starts to drop         0.81 (sideways 1.17) 0.84 (sideways 1.18)
+    latest jump facing forward  2.03 (0.72 lower)    1.74 to 1.79 (0.46 lower)
+    latest jump sideways        2.16 (0.52 lower)    2.08 (0.46 lower)
+  R6 has no HipHeight: its root is at the torso centre, 3 studs above the
+  feet, and only the torso and head collide (the legs and arms do not).
+  A coyote jump starts from where the body has dropped to, so the latest one
+  peaks lower: about 6.4 studs above the floor for R6 facing forward, 6.8
+  for R15, instead of 7.2.
+  Frame rate matters: the game reads the jump key once per rendered frame,
+  so the press lands on a frame. With an fps limiter (input read every 1, 2
+  or 3 frames of a 60 Hz server) the latest forward jump that still worked
+  was, R6: 1.25 to 1.66 studs past the edge at 60 fps, 1.30 to 1.71 at 30
+  fps, 0.51 to 1.55 at 20 fps; R15: 1.44 to 1.69 at 60 fps, 0.74 to 1.79 at
+  30 fps, 0.74 to 1.58 at 20 fps. Higher frame rates (120, 240) make the latest
+  possible jump reachable more consistently.
+  Players also use the name "coyote jump" (or "late jump") for a related
+  trick: jump at an edge, and just before landing move off the edge and
+  press jump again, getting a jump in mid-air while dropping past the edge;
+  it is mostly used to get past head hitters.
+  Holding the jump button re-jumps automatically as soon as the character lands,
+  which is how players chain fast jumps.
+
+Common game changes
+  Raised JumpPower or JumpHeight is common in casual obbies and with gamepasses.
+  Many towers and competitive obbies keep defaults so every jump is fair and
+  predictable. Some obbies disable jumping in certain sections.
+
+
+------------------------------------------------------------------------------
+5. THE CHARACTER: HUMANOID, RIGS AND HITBOX
+------------------------------------------------------------------------------
+
+Humanoid
+  The Humanoid object controls a character: health, WalkSpeed, jumping, states
+  and animations. Default Humanoid.Health and MaxHealth are 100.
+
+HumanoidRootPart
+  An invisible box at the centre of the character (2 × 2 × 1 studs). It is the
+  main physics body; its position is the character's position. The character
+  "stands" by hovering at a set height above the floor (HipHeight) rather than
+  resting on its feet.
+
+R6 and R15 rigs
+  R6: 6 body parts (head, torso, two arms, two legs). Blocky, simple hitbox,
+      5 studs tall. Many obby players and glitch techniques prefer R6.
+  R15: 15 body parts with elbows and knees. Smoother animation, body scale can
+      vary per avatar, so height and width are less fixed.
+  The game decides which rig is allowed. The rig changes the hitbox and the
+  exact behaviour of edge-grabbing, wall hops and clipping tricks.
+
+Humanoid states (what the character is doing)
+  Running (on ground), Jumping, Freefall (in the air), Landed, Climbing,
+  Swimming, Seated, FallingDown, Ragdoll, GettingUp, PlatformStanding, Dead.
+  An AI should track whether it is grounded (Running/Landed) or airborne
+  (Jumping/Freefall), because only grounded characters can jump.
+
+Health and death
+  At 0 health the character dies, breaks apart, and respawns after
+  Players.RespawnTime (default 5 seconds; obbies often lower it to 0 to 2).
+
+
+------------------------------------------------------------------------------
+6. PARTS AND COLLISION: WHAT THE OBBY IS MADE OF
+------------------------------------------------------------------------------
+
+Parts
+  Every platform, wall and obstacle is a Part (or mesh/union). Key properties:
+    Size                 dimensions in studs
+    Position / CFrame    location and rotation in the world
+    Anchored             true = fixed in place, does not fall (most obby parts)
+    CanCollide           true = solid; false = you pass straight through
+    Transparency         0 = visible, 1 = invisible
+    Material             changes look and friction (see below)
+
+  A part that looks solid may have CanCollide off (fake platform), and an
+  invisible part (Transparency 1) may still be solid (invisible wall or hidden
+  path). Troll obbies use both.
+
+Coordinate system
+  Y is up. X and Z are the horizontal plane. A platform "7 studs higher" has a
+  Y position 7 studs greater.
+
+Friction and materials
+  Most materials have friction around 0.3 to 0.5 (Plastic is 0.3).
+  Ice has very low friction (about 0.02), so characters slide and keep
+  sliding after releasing input. Glass and other smooth materials sit in
+  between. Games can also set custom friction per part.
+
+Moving and spinning parts
+  Characters standing on a moving platform are carried with it. Spinners,
+  sweepers and rotating platforms push characters through physics contact.
+  Conveyors move characters by giving the part a surface velocity.
+
+
+------------------------------------------------------------------------------
+7. HAZARDS, CHECKPOINTS AND PROGRESS
+------------------------------------------------------------------------------
+
+Kill bricks
+  Parts with a script that sets the touching character's health to 0, usually
+  bright red or neon. Touching any part of the body counts.
+
+Damage parts
+  Parts that remove some health per touch instead of killing instantly.
+
+The void
+  Falling off the map past FallenPartsDestroyHeight (default -500) kills the
+  character. Many obbies also put a kill part under each stage.
+
+Checkpoints and SpawnLocations
+  A SpawnLocation is where a character appears after dying. Obbies place one
+  per stage and save the reached stage, so the player respawns at the last
+  checkpoint. Touching a new checkpoint usually updates the "Stage" value on the
+  leaderboard. A fresh SpawnLocation also gives a ForceField for a few seconds
+  (Duration default 10) that blocks damage from weapons, but not kill-brick
+  scripts that set health directly.
+
+Tower obbies often have few or no checkpoints: a fall sends the player back to
+an earlier floor, which is why consistency matters more than speed there.
+
+
+------------------------------------------------------------------------------
+8. CLIMBING AND SWIMMING
+------------------------------------------------------------------------------
+
+Climbing
+  TrussParts and ladders made of correctly spaced rungs can be climbed by
+  walking into them. Humanoids climb at 70% of their WalkSpeed (Roblox's
+  Humanoid.Climbing documentation): 11.2 studs/s at the default WalkSpeed 16.
+  Jumping while climbing leaps off the truss.
+
+Swimming
+  In Terrain water the character swims; jump rises, movement keys swim in the
+  camera direction. Obbies rarely rely on swimming but some water stages exist.
+
+
+------------------------------------------------------------------------------
+9. CONTROLS ON EACH PLATFORM
+------------------------------------------------------------------------------
+
+PC (keyboard and mouse)
+  Move: W A S D (or arrow keys)
+  Jump: Space
+  Camera: hold right mouse button and drag; scroll wheel zooms
+  Shift lock (if the game allows it): Shift toggles it; the character always
+  faces the camera direction, which makes precise jumps much easier.
+  First person: zoom all the way in (or press I/O to zoom).
+  Camera rotate keys: comma (,) and period (.) rotate the camera in fixed
+  steps (45 degrees), which tower players call "alignment keys" and use to
+  turn by an exact angle for wallhops and straight lines. The left and right
+  arrow keys also rotate the camera.
+
+Mobile (touch)
+  Move: virtual thumbstick (bottom left), or dynamic thumbstick
+  Jump: jump button (bottom right)
+  Camera: drag on empty screen space; pinch to zoom
+  Shift lock is available through the settings menu on some setups.
+
+Controller
+  Move: left stick
+  Jump: A (Xbox) / Cross (PlayStation)
+  Camera: right stick
+
+Movement is relative to the camera: "forward" means the direction the camera is
+looking, flattened to the ground. Turning the camera changes where forward goes.
+
+
+------------------------------------------------------------------------------
+10. THE CAMERA
+------------------------------------------------------------------------------
+
+Default camera mode is a third-person follow camera that orbits the character.
+Default zoom range is 0.5 to 400 studs (Players.CameraMinZoomDistance and
+CameraMaxZoomDistance); games may lock first person or limit zoom.
+
+For obbies the camera matters as much as movement:
+  Looking from above or from the side shows depth and gap length better.
+  Shift lock keeps the character facing straight ahead, so jumps go where the
+  camera aims.
+  Walls can block the camera and push it close to the character.
+
+
+------------------------------------------------------------------------------
+11. NETWORKING AND FRAME RATE
+------------------------------------------------------------------------------
+
+The player's own character is simulated on the player's device (the client
+has network ownership of it). This means movement feels instant locally even
+with lag, but other players and server-moved obstacles (moving platforms,
+spinners) may appear slightly delayed or jittery with high ping.
+
+Physics runs at 240 Hz. The frame rate shown to the player is commonly 60 fps
+by default; Roblox lets players raise the cap in settings. Some tricks and
+glitches behave differently at different frame rates, so an AI should note the
+frame rate when timing matters.
+
+
+------------------------------------------------------------------------------
+12. QUICK REFERENCE TABLE (DEFAULTS)
+------------------------------------------------------------------------------
+
+  Property                          Default          Real life (1 stud = 0.28 m)
+  --------------------------------  ---------------  ----------------------------
+  1 stud                            1 stud           28 cm
+  WalkSpeed                         16 studs/s       4.48 m/s ≈ 16 km/h ≈ 10 mph
+  Gravity                           196.2 studs/s²   ≈ 54.9 m/s² ≈ 5.6 × Earth
+  JumpHeight                        7.2 studs        ≈ 2.0 m
+  JumpPower                         50 studs/s       ≈ 14 m/s launch speed
+  Jump launch speed (actual, est.)  ≈ 53 studs/s     ≈ 14.9 m/s
+  Air time (flat jump)              ≈ 0.54 s         -
+  Flat jump root travel             ≈ 8.7 studs      ≈ 2.4 m
+  Longest gaps players clear        ≈ 10 to 13 studs edge to edge (skill)
+  Character height (R6)             5 studs          1.4 m
+  Default Part size                 4 × 1 × 2 studs  1.12 × 0.28 × 0.56 m
+  Health                            100              -
+  RespawnTime                       5 s              -
+  FallenPartsDestroyHeight          -500 studs       -
+  MaxSlopeAngle                     89°              -
+  Camera zoom range                 0.5 to 400 studs -
+  Physics rate                      240 Hz           -
+
+
+------------------------------------------------------------------------------
+12b. MEASURED R6 MOVEMENT PHYSICS (not documented by Roblox)
+------------------------------------------------------------------------------
+Measured 2026-12-16 in an empty baseplate with studio/physics_suite.lua: a
+default R6 NPC (not the player's own character), server-owned, gravity
+196.2, JumpHeight 7.2, WalkSpeed 16, inputs sent once per 60 Hz frame.
+Every number is in data/measured.json (keys ending _r6).
+
+Why an NPC: driving the player's own character from the server makes it
+stutter (speed drops to 3.6 every few frames, 12.7 studs/s on average)
+because the player's client keeps sending its own empty input. The NPC walks
+a clean 16.0. Earlier numbers measured on the player's character were
+re-measured; where they changed, the new value is below and the old one is
+noted in measured.json.
+
+JUMPING
+  Jump apex: the R6 root rises 7.53 studs, standing or running, every time
+  (about 4% more than JumpHeight 7.2). A running jump on flat ground stays in
+  the air 0.550 s and travels 8.80 studs. Other settings (apex, airtime):
+  JumpHeight 2 -> 2.06, 0.28 s; 4 -> 4.08, 0.40 s; 10 -> 10.39, 0.63 s;
+  15 -> 15.48, 0.78 s; 25 -> 25.61, 1.00 s. JumpPower 30 -> 2.64; 50 -> 7.49;
+  75 -> 16.60; 100 -> 29.30. Gravity 98.1 -> 7.43 apex, 0.77 s; 300 -> 7.33,
+  0.43 s (JumpHeight keeps the apex almost fixed when gravity changes).
+  No jump buffer: a jump tap pressed before landing, even on the landing frame
+  itself, is ignored. One frame after landing works 2 times in 3, two frames
+  after always. Holding jump bounces again after 1 to 2 frames on the floor.
+  No landing stun: after drops from 0 to 80 studs a held jump fires 1 to 2
+  frames after touching down and running speed is back in 9 frames.
+  Coyote time (walking off at full speed): the body starts to drop 0.80 past
+  the edge facing forward and 1.19 side-on; the latest jump that still fires
+  is 1.78 forward / 2.22 sideways past the edge, with the root already 0.72
+  lower, so that late jump only reaches about 6.4 to 6.6 above the start.
+  Longest gap from a running edge jump: 10 studs, both facings (11 fails).
+
+GROUND MOVEMENT
+  Speed: real speed equals WalkSpeed exactly (tested 8 to 100). From a stop
+  the first input frame does nothing, then 12.4, 15.9, 16.0: full speed in 4
+  frames. Letting go stops in 5 frames, sliding 0.25 studs. Faster settings
+  slide more: WalkSpeed 32 slides 1.1, 50 slides 2.3, 100 slides 7.6.
+  Turning: movement direction changes almost at once (a full reversal reaches
+  16 back in 5 frames) but the body turns slowly with AutoRotate, about 13%
+  of the remaining angle per frame: a 90 degree turn takes 29 frames, 180
+  degrees 33 frames.
+  Auto step-up: steps up to 2.1 studs are walked onto without jumping, facing
+  forward or sideways, and cost no time at all.
+  Walls: walking diagonally into a wall slides along it slower than the
+  geometry says (wall friction): 15 degrees 14.2, 30 degrees 13.0, 45 degrees
+  9.4, 60 degrees 3.8, 75 degrees or more 0.
+  Slopes (WedgePart): full speed up to 50 degrees (15.6), 60 degrees 15.3; at
+  70 degrees the character slows to 4.3 and stalls after about 10 studs; 80
+  degrees and steeper cannot be walked up. Standing still never slides.
+  Materials: only acceleration and stopping change, never top speed. Reaching
+  15 studs/s takes Sand 3 frames, Plastic and Metal 4, Glacier 5, Ice 7;
+  stopping slides Plastic 0.38, Ice 0.78, Glacier 0.59.
+
+THE BODY AND EDGES
+  Standing on an edge: the root can be 0.40 past an edge facing forward and
+  0.80 side-on without falling. Dropping straight down, the character still
+  lands with the root the same 0.40 / 0.80 outside the part.
+  Smallest platform: it stands still on a 0.05 x 0.05 pillar.
+  Headroom: it walks under a ceiling 4.9 above the floor (the R6 body is 5
+  tall: about 0.1 of collision slack).
+  Squeeze gaps: the narrowest slot walked through is 2.0 facing forward and
+  0.9 side-on (shift lock).
+  Kill bricks: a Touched kill script fires for the non-colliding legs too
+  (a 0.2 kill pad on the floor or a part at shin height kills), not for a
+  part 0.1 above the head.
+
+AIR CONTROL
+  The character keeps its air speed only while the key is held. Letting go
+  at the apex brakes 2.4 studs/s every frame (16 to 0 in 8 frames after a
+  1-frame delay), adding only 1.13 studs of travel. Pressing back reverses to
+  full speed backwards in 13 frames. Pressing sideways builds sideways speed
+  to 16 in about 10 frames while forward speed falls to 0: air strafing
+  replaces the old direction, it does not add to it.
+
+CLIMBING AND HEAD HITS
+  Ledge climb ("climb size"): the tallest ledge a running jump gets on top of
+  is 9.50 facing forward and 9.25 side-on. It works when the feet are about
+  2.0 to 2.1 below the top as the body reaches the wall: the same 2.1 as the
+  walking step-up, so a ledge climb is the auto step-up happening in the air.
+  Take off early so the body reaches the wall near the apex: 5.0 studs
+  before the wall forward, 5.5 side-on for the tallest ledges.
+  Ledge slowdown: when the body reaches the wall while still rising fast
+  (take-off too close) it bounces back (forward speed -1.8 to -6.9 for a few
+  frames) and gets on top 11 to 21 frames after touching the wall; reaching
+  it near the apex keeps about 15.4 forward speed and is on top in 5 to 8
+  frames.
+  Thin ledges: part thickness does not matter: a 9-stud ledge 0.2 to 6 studs
+  thick was climbed both facings.
+  Head hits: with a ceiling 1 stud or less above the head the jump does not
+  start. Higher ceilings flip the upward speed at once to about -24 studs/s,
+  so the jump is very short: 1.5 studs of room -> apex 1.70, 0.12 s in the
+  air; 2 -> 1.87; 3 -> 2.92, 0.18 s; 5 -> 5.01, 0.30 s.
+  Walls: jumping while walking into a wall gives a LOWER apex (6.66, 0.55 s)
+  than an open jump (7.53): there is no wall-hug height boost (the older
+  8.96 came from the stuttering player character). Pressing into a wall while
+  falling slows the fall about 18% (-94 vs -114 studs/s after 0.6 s).
+  Truss: climbs up at 11.2 studs/s holding forward, down at 10.2 holding back,
+  and hangs almost still with no input. Side-on with AutoRotate off it did not
+  grab. Jumping while climbing pushes off backwards at 23 and up at 27. A
+  running edge jump grabs a truss across a 15.5-stud gap.
+
+MOVING FLOORS
+  Conveyor (anchored part with AssemblyLinearVelocity 10): standing still
+  moves at 10.2; walking with it 26.4 (more than 16 + 10); against it -6.1.
+  Jumping keeps almost none of the belt speed (0.66 studs in 0.5 s of air).
+  A platform moved by a PrismaticConstraint carries the character exactly; an
+  anchored platform moved by setting its CFrame every frame does not carry
+  it at all (it slides out from under the character).
+
+  No terminal velocity: falling speed kept growing at 196.2 per second up to
+  844 studs/s (the longest fall tested, 4.3 s).
+
+
+------------------------------------------------------------------------------
+13. HOW AN AI SHOULD USE THESE FOUNDATIONS
+------------------------------------------------------------------------------
+
+1. Measure first. Before relying on defaults, read or estimate the game's
+   WalkSpeed, jump height and gravity (watch how high and far one jump goes).
+2. Estimate a gap: if the gap (edge to edge) is under about 8 studs at the
+   same height with default stats, an ordinary running jump clears it. From
+   about 8 to 13 studs it needs a precise long jump from the very edge (see
+   section 4). Over that, it needs a lower landing, a speed boost, or a
+   technique.
+3. Time the jump at the edge: jump as late as possible near the edge to
+   use the full air time, and keep holding forward until landing.
+4. Account for height: higher targets need shorter gaps; lower targets allow
+   longer gaps.
+5. Watch the surface: ice slides, conveyors push, moving platforms carry,
+   invisible or non-collide parts may lie.
+6. Treat kill bricks as instant death on any contact, including the arms
+   and head, so leave a margin of about 1 stud around them.
+7. Use the camera and shift lock to line up jumps before committing.
+
+
+Sources
+-------
+Roblox Creator Hub, "Roblox units": https://create.roblox.com/docs/physics/units
+Roblox Wiki, "Stud (unit)": https://roblox.fandom.com/wiki/Stud_(unit)
+DevForum, "Converting JumpHeight to JumpPower":
+  https://devforum.roblox.com/t/converting-jumpheight-to-jumppower/3261394
+DevForum, "workspace:CalculateJumpPower and workspace:CalculateJumpHeight":
+  https://devforum.roblox.com/t/workspacecalculatejumppower-and-workspacecalculatejumpheight/1565071
+Difficulty Chart Obby Community Wiki, "Obstacle Difficulties" (long jump, wrap
+  and stickout sizes per tier):
+  https://roblox-difficulty-chart-obby-community.fandom.com/wiki/Obstacle_Difficulties
+JToH Wiki discussion, "Jump difficulty" (player ratings of long jumps, wraps
+  and stickouts): https://jtoh.fandom.com/f/p/4400000000000197212
+DevForum, "Calculating maximum player jump distance":
+  https://devforum.roblox.com/t/calculating-maximum-player-jump-distance/455105

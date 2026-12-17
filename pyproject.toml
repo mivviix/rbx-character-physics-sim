@@ -1,0 +1,23 @@
+[project]
+name = "rbxchar"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "mivviix", email = "189666206+mivviix@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+rbxchar = "rbxchar:main"
+
+[project.optional-dependencies]
+train = [
+    "numpy>=2.5.5",
+    "torch==2.15.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"

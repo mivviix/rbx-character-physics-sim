@@ -1,0 +1,5 @@
+#!/bin/sh
+# Resolve the project dir from this script's real path (works through symlinks).
+SELF=$(readlink -f "$0")
+DIR=$(dirname "$(dirname "$SELF")")
+exec uv run --project "$DIR" -q rbxchar "$@"

@@ -1,0 +1,68 @@
+{
+ "description": "Walk into a wall, jump, flick camera 90deg (shift lock) near the seam height while holding jump. Single solid part: no internal face, no second jump.",
+ "duration": 2.0,
+ "gravity": 196.2,
+ "parts": [
+  {
+   "name": "Baseplate",
+   "size": [
+    400,
+    1,
+    400
+   ],
+   "position": [
+    0,
+    -0.5,
+    0
+   ]
+  },
+  {
+   "name": "Wall",
+   "size": [
+    20,
+    26,
+    1
+   ],
+   "position": [
+    0,
+    13,
+    -5
+   ]
+  }
+ ],
+ "character": {
+  "rig": "R15",
+  "position": [
+   0,
+   3,
+   -4
+  ],
+  "yaw": 0
+ },
+ "timeline": [
+  {
+   "t": 0,
+   "move": [
+    0,
+    0,
+    -1
+   ],
+   "shift_lock": true,
+   "camera_yaw": 0
+  },
+  {
+   "t": 0.5,
+   "jump": true
+  },
+  {
+   "t": 0.6,
+   "camera_yaw": 0,
+   "lerp_yaw": true
+  },
+  {
+   "t": 0.65,
+   "camera_yaw": 90,
+   "lerp_yaw": false
+  }
+ ]
+}

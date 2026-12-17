@@ -1,0 +1,56 @@
+{
+ "description": "Two floating 1-stud ledges with a 10 stud gap. Sideways shift-lock run ('d') and jump just past the lip: edge hang (~1 stud sideways) + coyote time make the gap. Try --fps 30,60,144,240 and a later/earlier jump time.",
+ "duration": 3.0,
+ "parts": [
+  {
+   "name": "LedgeA",
+   "size": [
+    30,
+    1,
+    10
+   ],
+   "position": [
+    -15,
+    -0.5,
+    0
+   ]
+  },
+  {
+   "name": "LedgeB",
+   "size": [
+    30,
+    1,
+    10
+   ],
+   "position": [
+    25,
+    -0.5,
+    0
+   ]
+  }
+ ],
+ "character": {
+  "position": [
+   -20,
+   3,
+   0
+  ],
+  "yaw": 0
+ },
+ "timeline": [
+  {
+   "t": 0,
+   "keys": "d",
+   "shift_lock": true,
+   "camera_yaw": 0
+  },
+  {
+   "t": 1.3,
+   "jump": true
+  },
+  {
+   "t": 1.4,
+   "jump": false
+  }
+ ]
+}

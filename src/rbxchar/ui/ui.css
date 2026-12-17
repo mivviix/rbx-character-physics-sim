@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #14161a; color: #d8dce2; font: 13px system-ui, sans-serif; overflow: hidden; }
+#topbar, #replaybar { position: absolute; left: 0; right: 0; display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: #1d2026; z-index: 3; flex-wrap: wrap; }
+#topbar { top: 0; }
+#replaybar { top: 40px; background: #191c21; }
+#replaybar[hidden] { display: none; }
+canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+button, select, input { background: #2a2f38; color: #d8dce2; border: 1px solid #3a404b; border-radius: 3px; padding: 3px 8px; font: inherit; }
+button:hover { background: #343a46; }
+button.on { background: #3b6ea8; border-color: #4f86c6; }
+.seg button { border-radius: 0; } .seg button:first-child { border-radius: 3px 0 0 3px; } .seg button:last-child { border-radius: 0 3px 3px 0; }
+input[type=range] { padding: 0; }
+.panel { position: absolute; background: rgba(20,22,26,.85); border: 1px solid #2d323b; border-radius: 4px; padding: 8px 10px; z-index: 2; }
+.panel[hidden] { display: none; }
+.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.dim { color: #8b93a0; }
+#hud { left: 10px; bottom: 10px; white-space: pre; min-width: 270px; }
+#log { left: 10px; top: 90px; width: 270px; max-height: 38vh; overflow-y: auto; white-space: pre; }
+#cmpTable { right: 10px; bottom: 10px; white-space: pre; }
+#help { right: 10px; bottom: 10px; font-size: 11px; max-width: 360px; }
+#cmpTable:not([hidden]) ~ #help { display: none; }
+#settings { right: 10px; top: 90px; width: 290px; max-height: calc(100vh - 110px); overflow-y: auto; }
+#settings .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin: 2px 0; }
+#settings .row input[type=number], #settings .row select { width: 110px; }
+#settings .row.changed label { color: #f0c060; }
+#err { color: #ff7b72; }
+.sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; }

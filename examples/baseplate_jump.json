@@ -1,0 +1,37 @@
+{
+ "description": "Standing jump on a baseplate.",
+ "duration": 2.0,
+ "parts": [
+  {
+   "name": "Baseplate",
+   "size": [
+    400,
+    1,
+    400
+   ],
+   "position": [
+    0,
+    -0.5,
+    0
+   ]
+  }
+ ],
+ "character": {
+  "rig": "R15",
+  "position": [
+   0,
+   3,
+   0
+  ]
+ },
+ "timeline": [
+  {
+   "t": 0.5,
+   "jump": true
+  },
+  {
+   "t": 0.6,
+   "jump": false
+  }
+ ]
+}
